@@ -9,9 +9,18 @@ Every tab answers one question: *is this the right street to sign a lease on?*
 
 ## 60-second quickstart
 
+Requires **Node.js 20+** and npm.
+
 ```bash
+git clone https://github.com/Gupta-Garv/stoop.git
+cd stoop
 npm ci
-npm run dev      # open the localhost URL Vite prints
+npm run dev      # open the http://localhost:5173 (or printed) URL in your browser
+```
+
+Optional verification commands:
+
+```bash
 npm test         # 16 files, 60/60 tests passing
 npm run build    # clean TypeScript + Vite production build
 ```
@@ -58,7 +67,7 @@ npm run build    # clean TypeScript + Vite production build
 - **`24H AIR` scrubber** on the bottom-center control pill:
   - Play or scrub 06:00 → 23:00.
   - Live-updates AQI, PM2.5, UV, and temperature curves.
-  - Automatically shifts the map and UI to night after 19:00.
+  - Defaults to Light Mode and persists your manual Day/Night theme choice in `localStorage`.
 - **CartoDB Dark Matter night mode** for crisp, obsidian-style 3D map inspection.
 - **Right-side HUD rail** with Cost · People · Air · Safety tabs, a compact Compare button, 5-year rent trend, BEA cost-of-living gauge, salary affordability math, renter/owner donut, and live safety charts — while the center of the 3D map stays open.
 
