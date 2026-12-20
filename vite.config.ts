@@ -26,6 +26,7 @@ export default defineConfig(({ mode }) => {
   // Empty prefix reads server-only variables for this config/middleware; they are never exposed via import.meta.env.
   const env = loadEnv(mode, process.cwd(), '')
   return {
+    base: './',
     plugins: [react(), rentCastProxy(env.RENTCAST_API_KEY || process.env.RENTCAST_API_KEY)],
     build: {
       // MapLibre GL is intentionally a large client-side rendering engine; split vendor code for cacheability.
