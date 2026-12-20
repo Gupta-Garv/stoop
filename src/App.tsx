@@ -5,7 +5,7 @@ import MapCanvas, { type CameraRequest, type MapListing } from './components/Map
 import HomePanel from './components/HomePanel'
 import GuidedScoutPanel from './components/GuidedScoutPanel'
 import GuidedFairPanel from './components/GuidedFairPanel'
-import GuidedCalmPanel from './components/GuidedCalmPanel'
+import GuidedCalmPanel, { type WalkMapPick } from './components/GuidedCalmPanel'
 import CalmWalkPanel from './components/CalmWalkPanel'
 import CompareDrawer from './components/CompareDrawer'
 import ProvenancePill from './components/ProvenancePill'
@@ -134,7 +134,8 @@ export default function App() {
   const [calmNonce, setCalmNonce] = useState(0)
   const calmAbort = useRef<AbortController | null>(null)
   const [calmSpecific, setCalmSpecific] = useState(false)
-  const [calmGuideRoute, setCalmGuideRoute] = useState<OSRMRoute | null>(null)
+  const [calmGuidePicks, setCalmGuidePicks] = useState<WalkMapPick[]>([])
+  const [selectedCalmPickId, setSelectedCalmPickId] = useState<string | null>(null)
   const [calmGuideCenter, setCalmGuideCenter] = useState<Place | null>(null)
   const [calmGuideStatus, setCalmGuideStatus] = useState({ loading: false, error: false, partial: [] as string[] })
   const [scoutEntry, setScoutEntry] = useState<'guide' | 'truth'>('guide')
@@ -184,7 +185,7 @@ export default function App() {
     return () => controller.abort()
   }, [listingCenterKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const openTool = useCallback((next: 'scout' | 'fair' | 'calm') => { setSelectedListing(null); setListingCompareOpen(false); if (next === 'scout') { setScoutEntry('guide'); setListingQueryCenter(null) }; if (next === 'calm') { setCalmSpecific(false); setCalmOutcome(null); setCalmStart(null); setCalmDest(null); setCalmGuideRoute(null) } changeMode(next) }, [changeMode])
+  const openTool = useCallback((next: 'scout' | 'fair' | 'calm') => { setSelectedListing(null); setListingCompareOpen(false); if (next === 'scout') { setScoutEntry('guide'); setListingQueryCenter(null) }; if (next === 'calm') { setCalmSpecific(false); setCalmOutcome(null); setCalmStart(null); setCalmDest(null); setCalmGuidePicks([]); setSelectedCalmPickId(null) } changeMode(next) }, [changeMode])
 
   useEffect(() => {
     const normalized = query.trim()
@@ -323,7 +324,7 @@ export default function App() {
   const resetWorkspace = () => {
     scoutAbort.current?.abort(); fairAbort.current?.abort(); calmAbort.current?.abort(); photoAbort.current?.abort()
     setModeState('home'); setPlace(null); setData(null); setPhotos({}); setScoutLoading(false); setCompareOpen(false); setFocusVenue(null)
-    setFairOrigins([]); setFairOutcome(null); setFairError(null); setFairLoading(false); setFairArmed(false); setFairPeopleCount(3); setCalmStart(null); setCalmDest(null); setCalmOutcome(null); setCalmError(null); setCalmLoading(false); setCalmHighlight(null); setCalmSpecific(false); setCalmGuideRoute(null); setCalmGuideCenter(null); setCalmGuideStatus({ loading: false, error: false, partial: [] }); setQuery(''); setSuggestions([]); setSheetCollapsed(false); setSelectedListing(null); setListingCompareOpen(false); setListingQueryCenter(null)
+    setFairOrigins([]); setFairOutcome(null); setFairError(null); setFairLoading(false); setFairArmed(false); setFairPeopleCount(3); setCalmStart(null); setCalmDest(null); setCalmOutcome(null); setCalmError(null); setCalmLoading(false); setCalmHighlight(null); setCalmSpecific(false); setCalmGuidePicks([]); setSelectedCalmPickId(null); setCalmGuideCenter(null); setCalmGuideStatus({ loading: false, error: false, partial: [] }); setQuery(''); setSuggestions([]); setSheetCollapsed(false); setSelectedListing(null); setListingCompareOpen(false); setListingQueryCenter(null)
   }
   const completeOnboarding = (updated: Session, fresh = false) => {
     if (fresh) resetWorkspace()
@@ -433,7 +434,7 @@ export default function App() {
   const pickCalmStart = (place: Place) => { setCalmStart(place); setCalmPickTarget('dest'); clearCalmResult() }
   const pickCalmDest = (place: Place) => { setCalmDest(place); clearCalmResult() }
   const loadCalmPreset = (preset: CalmPreset) => { setCalmStart(preset.start); setCalmDest(preset.dest); setCalmPickTarget('start'); clearCalmResult(); setCompareOpen(false) }
-  const testCalmWalkFrom = (scouted: ScoutData) => { setCalmSpecific(true); setCalmStart(scouted.place); setCalmDest(null); setCalmPickTarget('dest'); clearCalmResult(); changeMode('calm') }
+  const testCalmWalkFrom = (scouted: ScoutData) => { setCalmSpecific(false); setCalmGuideCenter(scouted.place); setCalmGuidePicks([]); setSelectedCalmPickId(null); clearCalmResult(); changeMode('calm') }
 
   const onMapSelect = (lat: number, lng: number) => {
     if (mode === 'home' || mode === 'scout') {
@@ -479,10 +480,10 @@ export default function App() {
       if (calmStart) return { key: `calm-start-${calmStart.id}`, kind: 'fly', center: [calmStart.lng, calmStart.lat], zoom: 14 }
       return null
     }
-    if (calmGuideRoute && calmGuideCenter) return { key: `calm-guide-${calmGuideRoute.coordinates.length}-${calmGuideRoute.distanceM.toFixed(0)}-${calmGuideCenter.id}`, kind: 'bounds', coords: calmGuideRoute.coordinates }
+    if (calmGuidePicks.length > 0 && calmGuideCenter) return { key: `calm-guide-picks-${calmGuidePicks.map(p => p.id).join('|')}-${calmGuideCenter.id}`, kind: 'bounds', coords: calmGuidePicks.flatMap(p => p.coordinates) }
     if (calmGuideCenter) return { key: `calm-guide-center-${calmGuideCenter.id}`, kind: 'fly', center: [calmGuideCenter.lng, calmGuideCenter.lat], zoom: 14 }
     return null
-  }, [compareFly, mode, place, selectedListing, fairOrigins, fairOutcome, fairMode, calmStart, calmDest, calmOutcome, calmSpecific, calmGuideRoute, calmGuideCenter])
+  }, [compareFly, mode, place, selectedListing, fairOrigins, fairOutcome, fairMode, calmStart, calmDest, calmOutcome, calmSpecific, calmGuidePicks, calmGuideCenter])
 
   const feeds = useMemo<FeedStatus>(() => {
     if (mode === 'home' || mode === 'scout') {
@@ -500,14 +501,14 @@ export default function App() {
     if (!calmSpecific) {
       if (calmGuideStatus.loading) return { OSM: 'busy', OSRM: 'busy', 'Open-Meteo': 'busy', Wiki: 'idle' }
       if (calmGuideStatus.error) return { OSM: 'idle', OSRM: 'busy', 'Open-Meteo': 'idle', Wiki: 'idle' }
-      if (!calmGuideRoute && !calmGuideStatus.partial.length) return idleFeeds
+      if (!calmGuidePicks.length && !calmGuideStatus.partial.length) return idleFeeds
       return { OSM: calmGuideStatus.partial.some(p => /OSM/.test(p)) ? 'busy' : 'live', OSRM: 'live', 'Open-Meteo': calmGuideStatus.partial.some(p => /Open-Meteo/.test(p)) ? 'busy' : 'live', Wiki: 'idle' }
     }
     if (calmLoading) return { OSM: 'busy', OSRM: 'busy', 'Open-Meteo': 'busy', Wiki: 'idle' }
     if (calmError) return { OSM: 'idle', OSRM: 'busy', 'Open-Meteo': 'idle', Wiki: 'idle' }
     if (!calmOutcome) return idleFeeds
     return { OSM: calmOutcome.partial.some(p => /OSM/.test(p)) ? 'busy' : 'live', OSRM: 'live', 'Open-Meteo': calmOutcome.partial.some(p => /Open-Meteo/.test(p)) ? 'busy' : 'live', Wiki: 'idle' }
-  }, [mode, data, scoutLoading, fairLoading, fairError, fairOutcome, calmLoading, calmError, calmOutcome, calmSpecific, calmGuideStatus, calmGuideRoute])
+  }, [mode, data, scoutLoading, fairLoading, fairError, fairOutcome, calmLoading, calmError, calmOutcome, calmSpecific, calmGuideStatus, calmGuidePicks])
 
   const rawPois = mode === 'home' || mode === 'scout' ? (data?.poi ?? []).slice(0, 240) : mode === 'fair' ? fairOutcome?.venues ?? [] : []
   const heatPois = mode === 'home' || mode === 'scout' ? data?.poi ?? [] : []
@@ -544,12 +545,12 @@ export default function App() {
   const calmLayer = mode === 'calm'
     ? calmSpecific
       ? { start: calmStart, dest: calmDest, fastest: calmOutcome?.fastest.route ?? null, calmest: calmOutcome?.calmest.route ?? null, sameRoute: calmOutcome?.sameRoute ?? true, highlight: calmHighlight }
-      : { start: calmGuideCenter, dest: null, fastest: null, calmest: calmGuideRoute, sameRoute: true, highlight: null }
+      : { start: calmGuideCenter, dest: null, fastest: null, calmest: null, sameRoute: true, highlight: null, picks: calmGuidePicks, selectedPickId: selectedCalmPickId }
     : undefined
   const collapsedLabel = mode === 'home' && session ? `Hi ${session.firstName} · ${session.home?.areaLabel ?? 'Home'}` : MODE_LABEL[mode]
 
   return <div className="relative h-screen w-screen overflow-hidden bg-slate-100">
-    <MapCanvas mode={mode} mapTheme={mapTheme} pitch3D={pitch3D} camera={camera} pois={mapPois} noise={mapNoise} heatPois={heatPois} heatNoise={heatNoise} safetyPoints={hudSafety?.points ?? []} heatmap={heatmap} activeHour={activeHour} affordableMaxRent={affordableMaxRent} fair={fairLayer} calm={calmLayer} listings={mapListings} selectedListingId={selectedListing?.id ?? null} inspectCenter={mode === 'scout' && place ? { lat: place.lat, lng: place.lng } : null} focusVenue={focusVenue} onSelect={onMapSelect} onVenueSelect={onVenueSelect} onRouteHighlight={onRouteHighlight} onListingSelect={selectListing} />
+    <MapCanvas mode={mode} mapTheme={mapTheme} pitch3D={pitch3D} camera={camera} pois={mapPois} noise={mapNoise} heatPois={heatPois} heatNoise={heatNoise} safetyPoints={hudSafety?.points ?? []} heatmap={heatmap} activeHour={activeHour} affordableMaxRent={affordableMaxRent} fair={fairLayer} calm={calmLayer} listings={mapListings} selectedListingId={selectedListing?.id ?? null} inspectCenter={mode === 'scout' && place ? { lat: place.lat, lng: place.lng } : null} focusVenue={focusVenue} onSelect={onMapSelect} onVenueSelect={onVenueSelect} onRouteHighlight={onRouteHighlight} onSelectWalkPick={setSelectedCalmPickId} onListingSelect={selectListing} />
     {session && <UtilityPill pitch3D={pitch3D} togglePitch={() => setPitch3D(value => !value)} theme={mapTheme} onTheme={setManualTheme} layers={layers} onToggleLayer={toggleLayer} heatmap={heatmap} onHeatmap={setHeatmap} profile={{ firstName: session.firstName, areaLabel: session.home?.areaLabel ?? 'Your area', kind: session.kind }} onChangeHome={() => setOnboarding({ kind: 'edit', auth: 'signup', key: Date.now() })} onLogout={handleLogout} onSwitchAccount={handleSwitchAccount} onGuide={() => setGuide(true)} />}
     {session && mode === 'scout' && activeUsIntel && data && (scoutEntry === 'truth' || !!selectedListing || !!listingQueryCenter) && <SpatialHud
       variant="floating"
@@ -619,7 +620,7 @@ export default function App() {
               {mode === 'fair' && <GuidedFairPanel origins={fairOrigins} onAddOrigin={addFairOrigin} onRemoveOrigin={removeFairOrigin} onSetPeopleCount={setFairPeople} peopleCount={fairPeopleCount} onPrefillHome={prefillFairHome} homePlace={session.home} onLoadPreset={loadFairPreset} mode={fairMode} setMode={setFairMode} outcome={fairOutcome} loading={fairLoading} error={fairError} onFind={findFair} onRetry={() => setFairNonce(value => value + 1)} selectedVenueId={focusVenue?.poi.id ?? null} onSelectVenue={onVenueSelect} onScoutFairZone={scoutFairZone} onHome={goHome} />}
               {mode === 'calm' && (calmSpecific
                 ? <CalmWalkPanel start={calmStart} dest={calmDest} pickTarget={calmPickTarget} setPickTarget={setCalmPickTarget} onPickStart={pickCalmStart} onPickDest={pickCalmDest} onClearStart={() => { setCalmStart(null); clearCalmResult() }} onClearDest={() => { setCalmDest(null); clearCalmResult() }} onLoadPreset={loadCalmPreset} outcome={calmOutcome} loading={calmLoading} error={calmError} onRetry={() => setCalmNonce(value => value + 1)} highlight={calmHighlight} setHighlight={setCalmHighlight} onHome={goHome} />
-                : <GuidedCalmPanel homePlace={session.home!} onHome={goHome} onSwitchSpecific={() => { setCalmGuideRoute(null); setCalmGuideStatus({ loading: false, error: false, partial: [] }); setCalmSpecific(true); setCalmStart(null); setCalmDest(null); setCalmOutcome(null) }} onRouteReady={(route, center) => { setCalmGuideRoute(route); setCalmGuideCenter(center) }} onStatus={setCalmGuideStatus} />)}
+                : <GuidedCalmPanel homePlace={session.home!} initialArea={calmGuideCenter} selectedPickId={selectedCalmPickId} onSelectPick={setSelectedCalmPickId} onHome={goHome} onSwitchSpecific={() => { setCalmGuidePicks([]); setSelectedCalmPickId(null); setCalmGuideStatus({ loading: false, error: false, partial: [] }); setCalmSpecific(true); setCalmStart(null); setCalmDest(null); setCalmOutcome(null) }} onPicksReady={(picks, selectedId, center) => { setCalmGuidePicks(picks); setSelectedCalmPickId(selectedId); setCalmGuideCenter(center) }} onStatus={setCalmGuideStatus} />)}
             </>}
           </div>
         </div>)}

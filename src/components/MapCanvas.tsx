@@ -20,7 +20,8 @@ type FairLayer = {
   routes: { origin: FairOrigin; route: OSRMRoute | null }[]
   venues: POI[]
 }
-type CalmLayers = { start: Place | null; dest: Place | null; fastest: OSRMRoute | null; calmest: OSRMRoute | null; sameRoute: boolean; highlight: 'fastest' | 'calmest' | null }
+type WalkPickLayer = { id: string; index: number; label: string; coordinates: [number, number][]; destination: LatLng }
+type CalmLayers = { start: Place | null; dest: Place | null; fastest: OSRMRoute | null; calmest: OSRMRoute | null; sameRoute: boolean; highlight: 'fastest' | 'calmest' | null; picks?: WalkPickLayer[]; selectedPickId?: string | null }
 
 export type MapTheme = 'day' | 'night'
 const MAP_STYLES: Record<MapTheme, string> = {
@@ -49,6 +50,7 @@ type Props = {
   onSelect: (lat: number, lng: number) => void
   onVenueSelect: (poi: POI) => void
   onRouteHighlight: (route: 'fastest' | 'calmest') => void
+  onSelectWalkPick?: (id: string) => void
   onListingSelect: (listing: MapListing) => void
 }
 
@@ -81,7 +83,7 @@ function popupHtml(poi: POI, mode: Mode) {
   </div>`
 }
 
-export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise, heatPois, heatNoise, safetyPoints, heatmap, activeHour, affordableMaxRent, fair, calm, listings, selectedListingId, inspectCenter, focusVenue, onSelect, onVenueSelect, onRouteHighlight, onListingSelect }: Props) {
+export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise, heatPois, heatNoise, safetyPoints, heatmap, activeHour, affordableMaxRent, fair, calm, listings, selectedListingId, inspectCenter, focusVenue, onSelect, onVenueSelect, onRouteHighlight, onSelectWalkPick, onListingSelect }: Props) {
   const containerRef = useRef<HTMLDivElement>(null)
   const mapRef = useRef<maplibregl.Map | null>(null)
   const popupRef = useRef<maplibregl.Popup | null>(null)
@@ -90,6 +92,7 @@ export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise
   const selectRef = useRef(onSelect); selectRef.current = onSelect
   const venueRef = useRef(onVenueSelect); venueRef.current = onVenueSelect
   const highlightRef = useRef(onRouteHighlight); highlightRef.current = onRouteHighlight
+  const walkPickRef = useRef(onSelectWalkPick); walkPickRef.current = onSelectWalkPick
   const listingMarkersRef = useRef<maplibregl.Marker[]>([])
   const listingSelectRef = useRef(onListingSelect); listingSelectRef.current = onListingSelect
   const [ready, setReady] = useState(false)
@@ -154,7 +157,11 @@ export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise
         venueRef.current({ id: String(props.id), name: String(props.name), category: String(props.category), lat: Number(props.lat), lng: Number(props.lng), distanceM: props.distanceM == null ? undefined : Number(props.distanceM) })
       })
       map.on('click', 'calm-calmest-core', () => highlightRef.current('calmest'))
-      map.on('click', 'calm-fastest-line', () => highlightRef.current('fastest'))
+      map.on('click', 'calm-fastest-line', event => {
+        const pickId = event.features?.[0]?.properties?.pickId
+        if (pickId && walkPickRef.current) { walkPickRef.current(String(pickId)); return }
+        highlightRef.current('fastest')
+      })
       map.on('click', event => {
         if (map.queryRenderedFeatures(event.point, { layers: interactive }).length) return
         selectRef.current(event.lngLat.lat, event.lngLat.lng)
@@ -266,7 +273,12 @@ export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise
     if (!map || !ready) return
     const fastestSource = map.getSource('calm-fastest') as maplibregl.GeoJSONSource | undefined
     const calmestSource = map.getSource('calm-calmest') as maplibregl.GeoJSONSource | undefined
-    if (mode === 'calm' && calm?.calmest) {
+    if (mode === 'calm' && calm?.picks && calm.picks.length > 0) {
+      const selected = calm.picks.find(p => p.id === calm.selectedPickId) ?? calm.picks[0]
+      const others = calm.picks.filter(p => p.id !== selected.id)
+      calmestSource?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: selected.coordinates }, properties: { pickId: selected.id } }] })
+      fastestSource?.setData({ type: 'FeatureCollection', features: others.map(p => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: p.coordinates }, properties: { pickId: p.id } })) })
+    } else if (mode === 'calm' && calm?.calmest) {
       const showBoth = !calm.sameRoute && !!calm.fastest
       fastestSource?.setData({ type: 'FeatureCollection', features: showBoth ? [{ type: 'Feature', geometry: { type: 'LineString', coordinates: calm.fastest!.coordinates }, properties: {} }] : [] })
       calmestSource?.setData({ type: 'FeatureCollection', features: [{ type: 'Feature', geometry: { type: 'LineString', coordinates: calm.calmest.coordinates }, properties: {} }] })
@@ -311,8 +323,26 @@ export default function MapCanvas({ mode, mapTheme, pitch3D, camera, pois, noise
     if (mode === 'calm' && calm) {
       if (calm.start) { const el = document.createElement('div'); el.className = 'stoop-endpoint-marker'; el.style.backgroundColor = '#1e293b'; el.textContent = 'S'; el.setAttribute('aria-label', `Start: ${calm.start.label}`); el.setAttribute('role', 'img'); addMarker(calm.start.lng, calm.start.lat, el, `Start · ${calm.start.label}`) }
       if (calm.dest) { const el = document.createElement('div'); el.className = 'stoop-endpoint-marker'; el.style.backgroundColor = '#059669'; el.textContent = 'D'; el.setAttribute('aria-label', `Destination: ${calm.dest.label}`); el.setAttribute('role', 'img'); addMarker(calm.dest.lng, calm.dest.lat, el, `Destination · ${calm.dest.label}`) }
+      if (calm.picks && calm.picks.length > 0) {
+        const activeId = calm.selectedPickId ?? calm.picks[0].id
+        for (const pick of calm.picks) {
+          const isSelected = pick.id === activeId
+          const wrap = document.createElement('div')
+          wrap.className = 'stoop-marker-wrap'
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = `stoop-price-pill${isSelected ? ' selected' : ''}`
+          const shortName = pick.label.length > 20 ? `${pick.label.slice(0, 19)}…` : pick.label
+          btn.textContent = `${pick.index} · ${shortName}`
+          btn.title = `Select walk #${pick.index}: ${pick.label}`
+          btn.setAttribute('aria-label', `Select walk ${pick.index}: ${pick.label}`)
+          btn.addEventListener('click', event => { event.stopPropagation(); walkPickRef.current?.(pick.id) })
+          wrap.appendChild(btn)
+          markersRef.current.push(new maplibregl.Marker({ element: wrap, anchor: 'bottom' }).setLngLat([pick.destination.lng, pick.destination.lat]).addTo(map))
+        }
+      }
     }
-  }, [mode, fair, calm?.start, calm?.dest])
+  }, [mode, fair, calm?.start, calm?.dest, calm?.picks, calm?.selectedPickId])
 
   // Floating apartment price pills: DOM markers avoid fighting MapLibre's WebGL context.
   useEffect(() => {
